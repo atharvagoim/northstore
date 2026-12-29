@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api, useStore, Field } from './lib.jsx';
 import { Icon } from './icons.jsx';
+import { PasswordField } from './password-field.jsx';
 import { closeSoftly } from './motion.js';
 
 // Shared by the login page and the popup.
@@ -40,7 +41,7 @@ export function AuthForm({ startWithSignup = false, heading: Heading = 'h1', onD
       <Heading>{signup ? 'Create account' : 'Sign in'}</Heading>
       {signup && <Field label="Name" autoComplete="name" {...input('name')} />}
       <Field label="Email" type="email" autoComplete="email" {...input('email')} />
-      <Field label="Password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} {...input('password')} />
+      <PasswordField label="Password" autoComplete={signup ? 'new-password' : 'current-password'} {...input('password')} />
       {signup && <p className="muted">See how we use your details in our <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>}
       {error && <p className="notice bad">{error.message}</p>}
       <button className="primary">{signup ? 'Create account' : 'Sign in'}</button>

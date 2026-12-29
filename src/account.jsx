@@ -1,8 +1,9 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { api, useLoad, useStore, rupees, when, Field, Status, Loading, Pager } from './lib.jsx';
+import { api, useLoad, useStore, rupees, when, Status, Loading, Pager } from './lib.jsx';
 import { AuthForm } from './auth-form.jsx';
 import { Icon } from './icons.jsx';
+import { PasswordField } from './password-field.jsx';
 
 export function Login() {
   const navigate = useNavigate();
@@ -36,7 +37,7 @@ export function ResetPassword() {
         <h1>Choose a new password</h1>
         {token ? (
           <>
-            <Field label="New password" type="password" autoComplete="new-password" value={password} error={error?.details?.password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordField label="New password" autoComplete="new-password" value={password} error={error?.details?.password} onChange={(e) => setPassword(e.target.value)} />
             {error && <p className="notice bad">{error.message}</p>}
             <button className="primary">Save password</button>
           </>

@@ -330,3 +330,5 @@ header.order-head { position:static; display:flex; flex-wrap:wrap; justify-conte
 .pager { display:flex; align-items:center; justify-content:center; gap:16px; margin:24px 0 } .load-more { margin:28px 0; text-align:center } .load-more button { min-width:200px }
 .pill.refund_processing { background:#fdf1d8; color:#8a5a00 }
 :is(.auth-popup,.auth-page) a.link { align-self:center }
+.password { position:relative } .field .password input { padding-right:52px } .password input::-ms-reveal { display:none }
+.password button { position:absolute; inset:0 0 0 auto; display:grid; place-items:center; width:48px; min-height:0; padding:0; border:0; background:none !important; color:#b5b5b5 } .password button:hover,.password button[aria-pressed=true] { color:#fff } .password svg { width:21px; height:21px }

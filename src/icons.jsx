@@ -12,6 +12,8 @@ const PATHS = {
   download: <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M4 20h16" />,
   logout: <path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
+  eye: <><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeOff: <><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /><path d="M4 20 20 4" /></>,
   bag: <path d="M4 8h16v12H4ZM8.5 11V7a3.5 3.5 0 0 1 7 0v4" />,
 };
 export const Icon = ({ name, filled }) => (
