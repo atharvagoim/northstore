@@ -33,7 +33,7 @@ export function LiveSearch({ initial, onClose }) {
     if (!q) return;
     let live = true; // ignores answers that arrive after the text has changed
     const t = setTimeout(() => api(`/products?${new URLSearchParams({ q })}`)
-      .then((d) => live && setResult({ q, products: d.products, corrected: d.corrected }), (e) => live && setResult({ q, error: e.message })), 250);
+      .then((d) => live && setResult({ q, products: d.products, total: d.total, corrected: d.corrected }), (e) => live && setResult({ q, error: e.message })), 250);
     return () => { live = false; clearTimeout(t); };
   }, [q]);
   const all = `/?${new URLSearchParams({ q })}`;
@@ -47,7 +47,7 @@ export function LiveSearch({ initial, onClose }) {
       </form>
       <p className="muted" role="status">
         {!q ? '' : !result ? 'Searching…' : result.error ? result.error
-          : !products.length ? `No products match "${result.q}".` : `${products.length} product${products.length > 1 ? 's' : ''} found${result.corrected ? ` for "${result.corrected}"` : ''}`}
+          : !products.length ? `No products match "${result.q}".` : `${result.total} product${result.total > 1 ? 's' : ''} found${result.corrected ? ` for "${result.corrected}"` : ''}`}
       </p>
       {shop?.products.length > 0 && (!q || products?.length === 0) && (
         <>
@@ -59,7 +59,7 @@ export function LiveSearch({ initial, onClose }) {
       {products?.length > 0 && (
         <>
           <Products list={products.slice(0, SHOWN)} />
-          {products.length > SHOWN && <Link className="button" to={all}>See all {products.length} products</Link>}
+          {result.total > SHOWN && <Link className="button" to={all}>See all {result.total} products</Link>}
         </>
       )}
     </div>

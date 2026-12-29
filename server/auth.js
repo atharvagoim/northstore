@@ -10,7 +10,7 @@ const secret = () => {
 const cookie = () => ({ httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' });
 
 export function startSession(res, user) {
-  const token = jwt.sign({ sub: user.id }, secret(), { expiresIn: '7d' });
+  const token = jwt.sign({ sub: user.id, v: user.sessionVersion || 0 }, secret(), { expiresIn: '7d' });
   res.cookie('session', token, { ...cookie(), maxAge: 7 * 864e5 });
 }
 export const endSession = (res) => res.clearCookie('session', cookie());
@@ -19,7 +19,11 @@ export const endSession = (res) => res.clearCookie('session', cookie());
 export async function loadUser(req, _res, next) {
   const token = req.cookies.session;
   if (token) {
-    try { req.user = await User.findById(jwt.verify(token, secret()).sub); }
+    try {
+      const { sub, v = 0 } = jwt.verify(token, secret());
+      const user = await User.findById(sub);
+      if (user && (user.sessionVersion || 0) === v) req.user = user; // a changed password ends older sessions
+    }
     catch (e) { if (!e.name.includes('Token') && e.name !== 'JsonWebTokenError') return next(e); }
   }
   next();

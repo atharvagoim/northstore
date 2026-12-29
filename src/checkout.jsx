@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, useStore, rupees, Field, useLoad, Loading } from './lib.jsx';
+import { api, useStore, rupees, Field, useProducts, Loading } from './lib.jsx';
+import { STATES } from './states.js';
 import { sized } from './images.js';
 import { Quantity } from './quantity.jsx';
 import { payForOrder } from './pay.js';
@@ -39,7 +40,7 @@ export function Cart() {
   const [code, setCode] = useState(readCode);
   const [input, setInput] = useState(code);
   const { quote, error, stale } = useQuote(cart, code);
-  const catalogue = useLoad('/products');
+  const catalogue = useProducts(cart.map((i) => i.productId));
   if (!cart.length && !cartReady) return <Loading />;
   if (!cart.length) return <p className="notice">Your cart is empty. <Link to="/">Browse products</Link></p>;
   const apply = (e) => { e.preventDefault(); const c = input.trim().toUpperCase(); setCode(c); saveCode(c); };
@@ -120,8 +121,9 @@ export function Checkout() {
       <div className="split">
         <form id="checkout" className="panel formgrid" onSubmit={submit} noValidate>
           {FIELDS.map(([k, label, auto]) => (
-            <Field key={k} label={label} autoComplete={auto} value={form[k]} error={errors[k]}
-              onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+            <Field key={k} label={label} autoComplete={auto} value={form[k]} error={errors[k]} as={k === 'state' ? 'select' : 'input'}
+              onChange={(e) => setForm({ ...form, [k]: e.target.value })}>
+              {k === 'state' ? <><option value="">Choose…</option>{Object.keys(STATES).map((s) => <option key={s}>{s}</option>)}</> : undefined}</Field>
           ))}
           <fieldset>
             <legend>Payment</legend>

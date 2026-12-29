@@ -30,7 +30,7 @@ const facts = [
   { title: 'Cancelling an order', keywords: 'cancel stop change mistake order placed confirmed',
     text: 'Customers can cancel an order themselves in My orders while its status is "placed". Once it is confirmed they must contact the store, and once it has shipped it can no longer be cancelled. If a cancelled order was already paid for online, it is marked for a refund.' },
   { title: 'Payment', keywords: 'pay cod cash upi card razorpay online method tax gst',
-    text: 'Payment is by cash on delivery, or online through Razorpay when that option is shown at checkout. Prices include tax.' },
+    text: 'Payment is by cash on delivery, or online through Razorpay when that option is shown at checkout. An online order that is not paid within 30 minutes is cancelled automatically. Prices include tax.' },
   { title: 'Tracking an order', keywords: 'track where status shipped order my activity',
     text: 'Signed-in customers can see the status and activity of each order in My orders. The stages are placed, confirmed, shipped and delivered.' },
   { title: 'Ordering, discounts and limits', keywords: 'account sign checkout coupon code promo maximum quantity limit bulk',

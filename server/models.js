@@ -9,6 +9,9 @@ export const User = model('User', new Schema({
   email: { type: String, required: true, unique: true, lowercase: true },
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ['customer', 'admin'], default: 'customer' },
+  sessionVersion: { type: Number, default: 0 }, // going up signs the account out everywhere
+  resetHash: { type: String, select: false }, // for a password reset link, see password-reset.js
+  resetExpires: { type: Date, select: false },
   favourites: [{ type: Schema.Types.ObjectId, ref: 'Product' }], // oldest first
   cart: [{ _id: false, product: ref('Product'), size: { type: String, required: true }, qty: { type: Number, required: true, min: 1 } }],
 }, { timestamps: true }));
@@ -23,6 +26,7 @@ const productSchema = new Schema({
   price: money, // what customers pay
   mrp: { type: Number, min: 0, default: null, validate: (v) => v === null || Number.isInteger(v) }, // original price, display only
   sizes: [{ _id: false, size: { type: String, required: true }, stock: { type: Number, required: true, min: 0 } }],
+  hsn: { type: String, default: null }, // GST product code; empty = guessed from the name, see src/hsn.js
   lowStockAt: { type: Number, default: 5, min: 0 },
   active: { type: Boolean, default: true },
 }, { timestamps: true });
@@ -31,6 +35,11 @@ productSchema.index({ code: 1 }, { unique: true, partialFilterExpression: { code
 export const Product = model('Product', productSchema);
 
 export const Counter = model('Counter', new Schema({ _id: String, seq: { type: Number, default: 0 } }));
+
+// Request counts per visitor and time window, removed by MongoDB when the window ends.
+const rateLimitSchema = new Schema({ _id: String, hits: Number, expiresAt: Date }, { versionKey: false });
+rateLimitSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const RateLimit = model('RateLimit', rateLimitSchema);
 
 const reviewSchema = new Schema({
   product: ref('Product'),
@@ -63,16 +72,23 @@ const orderSchema = new Schema({
   sample: { type: Boolean, default: false }, // demo data that never reserved stock
   user: ref('User'),
   idempotencyKey: { type: String, required: true },
-  items: [{ _id: false, product: ref('Product'), name: String, size: String, image: String, price: money, qty: Number, lineTotal: money }],
+  items: [{ _id: false, product: ref('Product'), name: String, size: String, image: String, price: money, qty: Number, lineTotal: money, hsn: String }],
   subtotal: money, discount: money, shipping: money, total: money,
   couponCode: String,
   customer: { name: String, email: String, phone: String, address: String, city: String, state: String, pincode: String },
   paymentMethod: { type: String, enum: ['cod', 'online'], required: true },
-  paymentStatus: { type: String, enum: ['pending', 'paid', 'refund_due', 'refunded'], default: 'pending' },
+  paymentStatus: { type: String, enum: ['pending', 'paid', 'refund_due', 'refund_processing', 'refunded'], default: 'pending' },
   gatewayOrderId: String,
   gatewayPaymentId: String,
+  gatewayRefundId: String,
+  failedRefunds: [String],
+  invoice: { type: Schema.Types.Mixed }, // { number, date, seller, gst }, written once when the order ships, see invoices.js
   status: { type: String, enum: ['placed', 'confirmed', 'shipped', 'delivered', 'cancelled'], default: 'placed' },
   timeline: [{ _id: false, status: String, note: String, at: { type: Date, default: Date.now } }],
 }, { timestamps: true });
 orderSchema.index({ user: 1, idempotencyKey: 1 }, { unique: true });
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ createdAt: -1 });
+orderSchema.index({ paymentStatus: 1, createdAt: 1 }); // finds unpaid orders to cancel
+orderSchema.index({ 'invoice.number': 1 }, { unique: true, partialFilterExpression: { 'invoice.number': { $type: 'string' } } });
 export const Order = model('Order', orderSchema);

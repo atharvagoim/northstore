@@ -1,5 +1,6 @@
 import { Product, Coupon } from './models.js';
 import { fail } from './http.js';
+import { likelyHsn } from '../src/hsn.js';
 
 export const FREE_SHIPPING_FROM = 99900; // paise
 export const SHIPPING_FEE = 7900;
@@ -38,7 +39,7 @@ export async function priceCart(items, couponCode) {
     if (!variant) fail(400, `${p.name} is not available in size ${size}`);
     if (qty > 10) fail(400, `You can buy at most 10 of ${p.name} (${size})`);
     if (qty > variant.stock) fail(409, variant.stock ? `Only ${variant.stock} left of ${p.name} in size ${size}` : `${p.name} is out of stock in size ${size}`);
-    return { product: p._id, name: p.name, size, image: p.image, price: p.price, qty, lineTotal: p.price * qty };
+    return { product: p._id, name: p.name, size, image: p.image, price: p.price, qty, lineTotal: p.price * qty, hsn: p.hsn || likelyHsn(p) };
   });
 
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);

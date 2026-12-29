@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useLoad, useStore, rupees, Price, SaleTag, Loading } from './lib.jsx';
+import { api, useLoad, useStore, rupees, Price, SaleTag, Loading } from './lib.jsx';
 import { FavouriteButton } from './favourites.jsx';
 import { Banner } from './banner.jsx';
 import { Taglines } from './taglines.jsx';
@@ -26,12 +26,29 @@ export const ProductCard = ({ p }) => (
   </div>
 );
 
+// Adds the next page below the products already shown.
+function useMore(query, data) {
+  const [more, setMore] = useState({ list: [], page: 1 });
+  const now = more.query === query ? more : { query, list: [], page: 1 };
+  const latest = useRef(query);
+  latest.current = query;
+  const load = async () => {
+    setMore({ ...now, busy: true, error: null });
+    const next = await api(`/products?${new URLSearchParams([...new URLSearchParams(query), ['page', now.page + 1]])}`).catch((error) => ({ error }));
+    if (latest.current !== query) return; // the filters changed meanwhile
+    setMore(next.error ? { ...now, error: next.error } : { query, list: [...now.list, ...next.products], page: next.page });
+  };
+  const shown = new Map([...(data?.products || []), ...now.list].map((p) => [p.id, p]));
+  return { products: [...shown.values()], left: Boolean(data && now.page < data.pages), busy: now.busy, error: now.error, load };
+}
+
 export function Shop() {
   const [params, setParams] = useSearchParams();
   const setAll = (changes) => setParams((p) => { for (const [k, v] of Object.entries(changes)) v ? p.set(k, v) : p.delete(k); return p; }, { replace: true });
   const set = (k, v) => setAll({ [k]: v });
   const q = params.get('q') || '';
   const { data, error } = useLoad(`/products?${params}`);
+  const more = useMore(String(params), data);
   const active = params.get('category') || '';
   const sale = params.get('sale') === '1';
   const title = [q && `Results for "${q}"`, sale && 'Sale', active].filter(Boolean).join(' · ');
@@ -43,9 +60,13 @@ export function Shop() {
       {q && <p className="clear-search"><button className="link" onClick={() => set('q', '')}>Clear search</button></p>}
       <ShopToolbar params={params} data={data} setAll={setAll} />
       {!data ? <Loading error={error} /> : !data.products.length ? <p className="notice">{['category', 'sale', 'size', 'min', 'max'].some((k) => params.get(k)) ? 'No products match your filters. Try removing one.' : 'No products match your search.'}</p> : (
-        <div className="grid">
-          {data.products.map((p) => <ProductCard key={p.id} p={p} />)}
-        </div>
+        <>
+          <div className="grid">
+            {more.products.map((p) => <ProductCard key={p.id} p={p} />)}
+          </div>
+          {more.error && <p className="notice bad">{more.error.message}</p>}
+          {more.left && <p className="load-more"><button onClick={more.load} disabled={more.busy}>{more.busy ? 'Loading…' : 'Load more'}</button></p>}
+        </>
       )}
     </>
   );

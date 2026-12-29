@@ -64,7 +64,7 @@ fieldset { grid-column:1/-1; border:1px solid var(--line); padding:12px; display
 .notice { padding:12px 14px; background:#f4f4f4; margin:10px 0 } .good { background:#e3f1ea } .bad { background:#fbeaea; color:var(--bad) }
 .muted { color:var(--muted); font-size:.9rem }
 .pill { display:inline-block; font-size:.78rem; font-weight:600; padding:2px 10px; background:#eeede8; text-transform:capitalize }
-.pill.delivered,.pill.paid { background:#dcefe4; color:#175c3c } .pill.cancelled,.pill.refund_due { background:#fbe5e5; color:var(--bad) }
+.pill.delivered,.pill.paid { background:#dcefe4; color:#175c3c } .pill.cancelled,.pill.refund_due,.pill.refund_failed { background:#fbe5e5; color:var(--bad) }
 .timeline { list-style:none; padding:0; margin-bottom:16px } .timeline li { border-left:2px solid var(--accent); padding:0 0 12px 14px } .timeline b { text-transform:capitalize }
 
 .order p { margin:6px 0 10px }
@@ -326,3 +326,7 @@ header.order-head { position:static; display:flex; flex-wrap:wrap; justify-conte
 .search-panel { border-color:#2b2b2b; background:#000; color:#fff; color-scheme:dark; box-shadow:0 12px 24px #0006 } .search-panel :is(.muted,.mrp) { color:#b5b5b5 } .search-panel :is(.now,.off,.stock.out) { color:#ff5a6a }
 .search-panel input,.search-panel input:focus { border-color:#1f1f1f; background:#1f1f1f; color:#fff; caret-color:#fff } .search-panel input:focus { border-color:#8f8f8f } .search-panel :focus-visible { outline-color:#fff }
 .search-panel .primary,.search-panel > .button { border-color:#fff; background:#fff !important; color:#000 } .search-words button { background:#1f1f1f; color:#fff } .search-words button:hover { background:#333 !important } .search-panel .suggestions a:hover { background:#1a1a1a }
+
+.pager { display:flex; align-items:center; justify-content:center; gap:16px; margin:24px 0 } .load-more { margin:28px 0; text-align:center } .load-more button { min-width:200px }
+.pill.refund_processing { background:#fdf1d8; color:#8a5a00 }
+:is(.auth-popup,.auth-page) a.link { align-self:center }

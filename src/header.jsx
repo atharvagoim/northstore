@@ -24,7 +24,7 @@ export function Header() {
   }, [open]);
   const toggle = (name) => setOpen(open === name ? '' : name);
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setOpen(''); navigate('/'); };
-  if (location.pathname === '/login') return null; // that page has its own back button
+  if (['/login', '/reset-password'].includes(location.pathname)) return null; // that page has its own back button
   if (location.pathname.startsWith('/admin') && user?.role === 'admin') return (
     <header className="admin-header">
       <h1>Admin portal</h1>

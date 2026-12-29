@@ -6,3 +6,8 @@ export function connect() {
     .catch((e) => { pending = null; throw e; });
   return pending;
 }
+
+// Everything inside happens, or nothing does. MongoDB runs `work` again if another request got in the way,
+// so it must only touch the database. Every query in it needs `{ session }`. Needs a replica set, which Atlas is.
+export const inTransaction = (work) =>
+  mongoose.connection.withSession((session) => session.withTransaction(() => work(session)));

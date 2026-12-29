@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useLoad, rupees, when, Status, Loading } from './lib.jsx';
+import { useEffect, useState } from 'react';
+import { api, useLoad, useStore, rupees, when, Field, Status, Loading, Pager } from './lib.jsx';
 import { AuthForm } from './auth-form.jsx';
 import { Icon } from './icons.jsx';
 
@@ -16,8 +17,39 @@ export function Login() {
   );
 }
 
+// Opened from the link in the email. The code after the # is taken out of the address bar straight away.
+export function ResetPassword() {
+  const navigate = useNavigate();
+  const { setUser } = useStore();
+  const [token] = useState(() => window.location.hash.slice(1));
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
+  useEffect(() => { window.history.replaceState(window.history.state, '', window.location.pathname); }, []);
+  const submit = async (e) => {
+    e.preventDefault(); setError(null);
+    try { setUser((await api('/auth/reset', { method: 'POST', body: { token, password } })).user); navigate('/', { replace: true }); } catch (err) { setError(err); }
+  };
+  return (
+    <div className="auth-page">
+      <img className="popup-logo" src="/img/logo-bold.png" alt="Northstore" width="780" height="202" />
+      <form className="panel auth" onSubmit={submit} noValidate>
+        <h1>Choose a new password</h1>
+        {token ? (
+          <>
+            <Field label="New password" type="password" autoComplete="new-password" value={password} error={error?.details?.password} onChange={(e) => setPassword(e.target.value)} />
+            {error && <p className="notice bad">{error.message}</p>}
+            <button className="primary">Save password</button>
+          </>
+        ) : <p className="notice bad">This link is not complete. Open it from the email again.</p>}
+        <Link className="link" to="/login">Back to sign in</Link>
+      </form>
+    </div>
+  );
+}
+
 export function Orders() {
-  const { data, error } = useLoad('/orders');
+  const [page, setPage] = useState(1);
+  const { data, error } = useLoad(`/orders?page=${page}`);
   if (!data) return <Loading error={error} />;
   return (
     <>
@@ -29,6 +61,7 @@ export function Orders() {
           <b>{rupees(o.total)}</b><Status value={o.status} />
         </Link>
       ))}
+      <Pager data={data} onPage={setPage} />
     </>
   );
 }

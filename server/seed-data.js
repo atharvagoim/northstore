@@ -38,7 +38,7 @@ export async function seed({ adminEmail, adminPassword }) {
   if (!adminEmail || !adminPassword || adminPassword.length < 8)
     throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (8+ characters)');
   await User.updateOne({ email: adminEmail.toLowerCase() },
-    { $set: { name: 'Store Admin', role: 'admin', passwordHash: await bcrypt.hash(adminPassword, 10) } }, { upsert: true });
+    { $set: { name: 'Store Admin', role: 'admin', passwordHash: await bcrypt.hash(adminPassword, 10) }, $inc: { sessionVersion: 1 } }, { upsert: true });
   for (const p of [...products, ...moreProducts]) await Product.updateOne({ name: p.name }, { $setOnInsert: p }, { upsert: true });
   await assignMissingCodes();
   for (const c of [

@@ -72,8 +72,6 @@ cart.delete('/', requireUser, async (req, res) => {
   await send(req, res);
 });
 
-// After an order. The order already exists, so a problem here is logged instead of failing it.
-export async function removeOrdered(userId, lines) {
-  try { await User.bulkWrite(lines.map((l) => step({ _id: userId }, { $pull: { cart: { product: l.product, size: l.size } } }))); }
-  catch (e) { console.error('Could not remove ordered items from the cart', e); }
-}
+// Part of placing an order, in the same transaction.
+export const removeOrdered = (userId, lines, session) =>
+  User.bulkWrite(lines.map((l) => step({ _id: userId }, { $pull: { cart: { product: l.product, size: l.size } } })), { session });

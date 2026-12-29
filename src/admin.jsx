@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, useLoad, rupees, when, SIZES, Field, Status, Loading } from './lib.jsx';
+import { api, useLoad, rupees, when, SIZES, Field, Status, Loading, Pager } from './lib.jsx';
+import { likelyHsn } from './hsn.js';
 import { Overview } from './admin-overview.jsx';
 import { Storefront } from './admin-storefront.jsx';
 import { Stars } from './reviews.jsx';
@@ -46,8 +47,9 @@ function OrderCard({ o, update }) {
       <footer>
         {next && !unpaid && <button className="primary" onClick={() => update(o, next)}>{action}</button>}
         {unpaid && <span className="muted">Waiting for the customer to pay</span>}
-        {o.paymentStatus === 'refund_due' && <button className="primary" onClick={() => update(o, 'refunded')}>Mark as refunded</button>}
-        <Link className="button" to={`/orders/${o._id}/invoice`}>Invoice</Link>
+        {o.paymentStatus === 'refund_due' && <button className="primary" onClick={() => update(o, 'refunded')}>{o.gatewayPaymentId ? `Refund ${rupees(o.total)}` : 'Mark as refunded'}</button>}
+        {o.paymentStatus === 'refund_processing' && <button onClick={() => update(o, 'refunded')}>Check refund</button>}
+        <Link className="button" to={`/orders/${o._id}/invoice`}>{['shipped', 'delivered'].includes(o.status) ? 'Invoice' : 'Order summary'}</Link>
         {['placed', 'confirmed'].includes(o.status) && <button className="link cancel" onClick={() => update(o, 'cancelled')}>Cancel order</button>}
       </footer>
     </article>
@@ -61,14 +63,20 @@ function Orders() {
   const [counts, setCounts] = useState({}); // kept while another section loads
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
-  useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 300); return () => clearTimeout(t); }, [text]);
-  const { data, error, reload } = useLoad(`/admin/orders?${new URLSearchParams({ section, ...(q && { q }) })}`);
+  const [page, setPage] = useState(1);
+  useEffect(() => { const t = setTimeout(() => { if (text.trim() !== q) { setQ(text.trim()); setPage(1); } }, 300); return () => clearTimeout(t); }, [text, q]);
+  const { data, error, reload } = useLoad(`/admin/orders?${new URLSearchParams({ section, page, ...(q && { q }) })}`);
   useEffect(() => { if (data) setCounts(data.counts); }, [data]);
   const [message, setMessage] = useState('');
   const update = async (o, next) => {
     if (next === 'cancelled' && !window.confirm(`Cancel ${o.orderNo}?`)) return;
+    if (next === 'refunded' && o.paymentStatus === 'refund_due' && o.gatewayPaymentId && !window.confirm(`Send ${rupees(o.total)} back to ${o.customer.name}?`)) return;
     setMessage('');
-    try { await api(`/admin/orders/${o._id}`, { method: 'PATCH', body: { status: next } }); } catch (e) { setMessage(e.message); }
+    try {
+      const { order } = await api(`/admin/orders/${o._id}`, { method: 'PATCH', body: { status: next } });
+      if (next === 'refunded' && order.paymentStatus === 'refund_due') setMessage('Razorpay could not make this refund. Try again, or check the Razorpay dashboard.');
+      if (next === 'refunded' && order.paymentStatus === 'refund_processing') setMessage('Razorpay is still working on this refund.');
+    } catch (e) { setMessage(e.message); }
     reload();
   };
   return (
@@ -77,23 +85,18 @@ function Orders() {
         <input type="search" placeholder="Search order number, name, phone or product code" value={text} maxLength={60} onChange={(e) => setText(e.target.value)} aria-label="Search orders" />
       </div>
       <div className="sections" role="group" aria-label="Show orders">
-        {Object.entries(SECTIONS).map(([key, name]) => <button key={key} aria-pressed={key === section} onClick={() => { setSection(key); setMessage(''); }}>{name}{counts[key] !== undefined && <span>{counts[key]}</span>}</button>)}
+        {Object.entries(SECTIONS).map(([key, name]) => <button key={key} aria-pressed={key === section} onClick={() => { setSection(key); setPage(1); setMessage(''); }}>{name}{counts[key] !== undefined && <span>{counts[key]}</span>}</button>)}
       </div>
       {message && <p className="notice bad">{message}</p>}
       {!data ? <Loading error={error} /> : !data.orders.length ? <p className="muted">{q ? `No orders match "${q}".` : section === 'all' ? 'No orders yet.' : 'No orders here right now.'}</p> : data.orders.map((o) => (
         <OrderCard key={o._id} o={o} update={update} />
       ))}
+      <Pager data={data} onPage={setPage} />
     </>
   );
 }
 
-const BLANK = { name: '', category: 'Tops', description: '', images: [], price: '', mrp: '', stock: {}, lowStockAt: '5', active: true };
-
-// Every word typed must appear somewhere in the product's details.
-const matches = (p, text) => {
-  const details = [p.code, p.code?.replace('-', ''), p.name, p.category, p.description, p.price / 100, p.active ? 'active' : 'deactivated hidden'].join(' ').toLowerCase();
-  return text.toLowerCase().split(/\s+/).every((word) => details.includes(word));
-};
+const BLANK = { name: '', category: 'Tops', description: '', images: [], price: '', mrp: '', hsn: '', stock: {}, lowStockAt: '5', active: true };
 
 function ProductRow({ p, edit, toggle }) {
   const left = p.sizes.reduce((n, v) => n + v.stock, 0);
@@ -118,26 +121,28 @@ function ProductRow({ p, edit, toggle }) {
 }
 
 function Products() {
-  const { data, error, reload } = useLoad('/admin/products');
   const [form, setForm] = useState(null);
   const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => { const t = setTimeout(() => { if (search.trim() !== q) { setQ(search.trim()); setPage(1); } }, 300); return () => clearTimeout(t); }, [search, q]);
+  const { data, error, reload } = useLoad(`/admin/products?${new URLSearchParams({ page, ...(q && { q }) })}`);
   const [uploading, setUploading] = useState(false);
   const [problem, setProblem] = useState(null);
   const input = (k) => ({ value: form[k], error: problem?.details?.[k], onChange: (e) => setForm({ ...form, [k]: e.target.value }) });
-  const edit = (p) => { setProblem(null); setForm(p ? { ...p, images: [p.image, ...(p.moreImages || [])], price: String(p.price / 100), mrp: p.mrp ? String(p.mrp / 100) : '', stock: Object.fromEntries(p.sizes.map((v) => [v.size, String(v.stock)])), lowStockAt: String(p.lowStockAt) } : BLANK); window.scrollTo(0, 0); };
+  const edit = (p) => { setProblem(null); setForm(p ? { ...p, images: [p.image, ...(p.moreImages || [])], price: String(p.price / 100), mrp: p.mrp ? String(p.mrp / 100) : '', hsn: p.hsn || '', stock: Object.fromEntries(p.sizes.map((v) => [v.size, String(v.stock)])), lowStockAt: String(p.lowStockAt) } : BLANK); window.scrollTo(0, 0); };
   const save = async (e) => {
     e.preventDefault(); setProblem(null);
     const { _id, name, category, description, images: [image, ...moreImages], active } = form;
     if (!image) return setProblem(Object.assign(new Error('Add at least one picture'), { details: { image: 'Add at least one picture' } }));
     const num = (v) => (v === '' ? undefined : Number(v));
     const sizes = SIZES[category].map((size) => ({ size, stock: Number(form.stock[size] || 0) }));
-    const body = { name, category, description, image, moreImages, active, sizes, price: form.price === '' ? undefined : Math.round(Number(form.price) * 100), mrp: form.mrp === '' ? null : Math.round(Number(form.mrp) * 100), lowStockAt: num(form.lowStockAt) };
+    const body = { name, category, description, image, moreImages, active, sizes, price: form.price === '' ? undefined : Math.round(Number(form.price) * 100), mrp: form.mrp === '' ? null : Math.round(Number(form.mrp) * 100), hsn: form.hsn.trim() || null, lowStockAt: num(form.lowStockAt) };
     try { await api(`/admin/products${_id ? `/${_id}` : ''}`, { method: _id ? 'PATCH' : 'POST', body }); setForm(null); reload(); }
     catch (err) { setProblem(err); }
   };
   // Ignored if another product was opened while a picture was uploading.
   const changeImages = (id) => (fn) => setForm((f) => (f && f._id === id ? { ...f, images: fn(f.images) } : f));
-  const found = data?.products.filter((p) => matches(p, search.trim()));
   const toggle = async (p) => { await api(`/admin/products/${p._id}`, { method: 'PATCH', body: { active: !p.active } }); reload(); };
   if (form) return (
     <form className="product-form" onSubmit={save} noValidate>
@@ -160,9 +165,10 @@ function Products() {
             onChange={(e) => setForm({ ...form, stock: { ...form.stock, [s]: e.target.value } })} />
         ))}
       </fieldset>
-      <details key={problem?.details?.lowStockAt ? 'error' : 'more'} open={Boolean(problem?.details?.lowStockAt)}>
+      <details key={problem?.details?.lowStockAt || problem?.details?.hsn ? 'error' : 'more'} open={Boolean(problem?.details?.lowStockAt || problem?.details?.hsn)}>
         <summary>More options</summary>
         <Field label="Warn me when a size has this many left" type="number" min="0" {...input('lowStockAt')} />
+        <Field label="HSN code for the invoice" inputMode="numeric" maxLength={8} placeholder={`${likelyHsn(form)} (used if left empty)`} {...input('hsn')} />
         <p className="muted">Product code: {form.code || 'given automatically when you save'}</p>
       </details>
       {problem && <p className="notice bad" role="alert">{problem.message}</p>}
@@ -175,11 +181,12 @@ function Products() {
         <input type="search" placeholder="Search by name, product code, category, price…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search products" />
         <button className="primary" onClick={() => edit()}>Add product</button>
       </div>
-      {data && <p className="muted list-count" role="status">{search.trim() ? `${found.length} of ${data.products.length} products` : `${data.products.length} products`}</p>}
-      {data && !found.length && <p className="notice">{search.trim() ? 'No products match your search.' : 'No products yet.'}</p>}
-      {!data ? <Loading error={error} /> : found.map((p) => (
+      {data && <p className="muted list-count" role="status">{`${data.total} product${data.total === 1 ? '' : 's'}${q ? ' found' : ''}`}</p>}
+      {data && !data.products.length && <p className="notice">{q ? 'No products match your search.' : 'No products yet.'}</p>}
+      {!data ? <Loading error={error} /> : data.products.map((p) => (
         <ProductRow key={p._id} p={p} edit={edit} toggle={toggle} />
       ))}
+      <Pager data={data} onPage={setPage} />
     </>
   );
 }
@@ -206,7 +213,8 @@ function ReviewCard({ r, remove }) {
 }
 
 function Reviews() {
-  const { data, error, reload } = useLoad('/admin/reviews');
+  const [page, setPage] = useState(1);
+  const { data, error, reload } = useLoad(`/admin/reviews?page=${page}`);
   const [message, setMessage] = useState('');
   const remove = async (r) => {
     if (!window.confirm(`Delete the review by ${r.name}?`)) return;
@@ -215,12 +223,13 @@ function Reviews() {
     reload();
   };
   if (!data) return <Loading error={error} />;
-  const n = data.reviews.length;
+  const n = data.total;
   return (
     <>
       {message && <p className="notice bad">{message}</p>}
       <p className="muted list-count" role="status">{n ? `${n} review${n > 1 ? 's' : ''}` : 'No reviews yet.'}</p>
       {data.reviews.map((r) => <ReviewCard key={r._id} r={r} remove={remove} />)}
+      <Pager data={data} onPage={setPage} />
     </>
   );
 }

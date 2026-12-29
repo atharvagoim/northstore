@@ -2,9 +2,17 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 let mongo, server, base, admin, alice, bob, products, Product, Coupon;
+const gateway = { payments: [], refund: 'processed', refunds: [], down: false, answer(path, opts) {
+  if (this.down) return new Response('', { status: 503 });
+  if (path === '/orders') return Response.json({ id: `order_${crypto.randomUUID()}` });
+  if (path.endsWith('/payments')) return Response.json({ items: this.payments });
+  if (path.endsWith('/refund')) { this.refunds.push([opts.headers['X-Refund-Idempotency'], JSON.parse(opts.body).amount]); return Response.json({ id: `rfnd_${this.refunds.length}`, status: this.refund }); }
+  if (path.includes('/refunds/')) return Response.json({ id: path.split('/').at(-1), status: this.refund });
+  return Response.json({ amount: 1, amount_refunded: 0 });
+} };
 const password = crypto.randomBytes(12).toString('hex');
 
 const client = () => {
@@ -22,12 +30,12 @@ const item = (n, qty = 1, size = byName(n).category === 'Tops' ? 'M' : '32') => 
 const stock = async (n, size) => (await Product.findById(byName(n).id)).sizes.find((v) => v.size === (size || item(n).size)).stock;
 
 before(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   Object.assign(process.env, { MONGODB_URI: mongo.getUri('test'), JWT_SECRET: crypto.randomBytes(32).toString('hex'), RAZORPAY_KEY_ID: 'rzp_test_unit', RAZORPAY_KEY_SECRET: 'unit-secret', RAZORPAY_WEBHOOK_SECRET: 'hook-secret' });
-  // Stand in for Razorpay's Orders API; everything else is real.
+  // Stand in for Razorpay; everything else is real. `npm run test:razorpay` checks the real sandbox.
   const realFetch = globalThis.fetch;
   globalThis.fetch = (url, opts) => String(url).startsWith('https://api.razorpay.com/')
-    ? Promise.resolve(Response.json({ id: `order_${crypto.randomUUID()}` })) : realFetch(url, opts);
+    ? Promise.resolve(gateway.answer(String(url).split('/v1')[1], opts)) : realFetch(url, opts);
   const { app } = await import('../server/app.js');
   ({ Product, Coupon } = await import('../server/models.js'));
   await (await import('../server/db.js')).connect();
@@ -264,7 +272,7 @@ test('invoices are visible to the buyer and admins only', async () => {
   assert.equal((await bob(path)).status, 404);
   for (const who of [alice, admin]) {
     const { status, body } = await who(path);
-    assert.deepEqual([status, body.invoiceNo, body.order.total], [200, o.orderNo.replace('NS-', 'INV-'), o.total]);
+    assert.deepEqual([status, body.title, body.number, body.order.total], [200, 'Order summary', o.orderNo, o.total]);
     assert.match(body.order.items[0].code, /^NS-\d+$/);
   }
   assert.equal((await fetch(`${base}${path}.pdf`)).status, 401);
@@ -276,7 +284,7 @@ test('an invoice PDF is a complete file, also with many items, Hindi text and a 
   const line = { name: 'Extra Long Heavyweight Pocket Tee With A Name That Wraps Onto Two Lines', code: 'NS-1001', size: 'XL', qty: 10, price: 149950, lineTotal: 1499500 };
   const o = { orderNo: 'NS-1', status: 'placed', paymentStatus: 'paid', paymentMethod: 'cod', createdAt: new Date(), items: [line], subtotal: 1499500, discount: 0, shipping: 0, total: 1499500,
     customer: { name: 'आरव शर्मा', address: '12 गली', city: 'Mumbai', state: 'Maharashtra', pincode: '400001', phone: '9000000000', email: 'a@example.com' } };
-  const make = (extra) => invoicePdf({ order: { ...o, ...extra }, invoiceNo: 'INV-1', seller: { name: 'Northstore', address: 'Mumbai' } });
+  const make = (extra) => invoicePdf({ order: { ...o, ...extra }, title: 'Invoice', number: 'NS/26-27/00001', date: new Date(), gst: null, seller: { name: 'Northstore', address: 'Mumbai' } });
   const pages = (pdf) => { assert.equal(pdf.subarray(0, 5).toString(), '%PDF-'); assert.match(pdf.subarray(-10).toString(), /%%EOF/); return pdf.toString('latin1').match(/\/Type \/Page\b/g).length; };
   assert.equal(pages(await make({})), 1);
   assert.equal(pages(await make({ status: 'cancelled', paymentStatus: 'pending', discount: 100, couponCode: 'WELCOME10', shipping: 7900 })), 1);
@@ -351,7 +359,8 @@ test('a failed line releases earlier reservations and coupon use', async () => {
   const { reserve } = await import('../server/inventory.js');
   const before = await stock('Pique Polo');
   const coupon = await Coupon.findOne({ code: 'WELCOME10' });
-  await assert.rejects(reserve([{ product: byName('Pique Polo').id, size: 'M', qty: 1, name: 'Polo' }, { product: byName('Heavyweight Hoodie').id, size: 'XXL', qty: 1, name: 'Hoodie' }], coupon));
+  const { inTransaction } = await import('../server/db.js');
+  await assert.rejects(inTransaction((session) => reserve([{ product: byName('Pique Polo').id, size: 'M', qty: 1, name: 'Polo' }, { product: byName('Heavyweight Hoodie').id, size: 'XXL', qty: 1, name: 'Hoodie' }], coupon, session)));
   assert.equal(await stock('Pique Polo'), before);
   assert.equal((await Coupon.findById(coupon._id)).used, coupon.used);
 });
@@ -475,8 +484,10 @@ test('order subsections hold the right orders', async () => {
   };
   for (const [section, rule] of Object.entries(rules)) {
     const { orders, counts } = (await admin(`/admin/orders?section=${section}`)).body;
-    assert.deepEqual(orders.map((o) => o._id).sort(), every.filter(rule).map((o) => String(o._id)).sort(), section);
-    assert.equal(counts[section], orders.length, section);
+    const wanted = every.filter(rule).map((o) => String(o._id));
+    assert.ok(orders.every((o) => wanted.includes(o._id)), section);
+    assert.equal(orders.length, Math.min(25, wanted.length), section);
+    assert.equal(counts[section], wanted.length, section);
   }
   const { orderNo } = every.find(rules.cancelled);
   const found = async (section) => (await admin(`/admin/orders?section=${section}&q=${orderNo}`)).body;
@@ -609,4 +620,131 @@ test('banner crops are checked, saved and dropped with their picture', async () 
   await save([crop], ['/img/tee.svg']);
   assert.deepEqual((await alice('/config')).body.banner.crops, []);
   await save([]);
+});
+
+const place = async (name, extra) => (await alice('/orders', 'POST', order([item(name)], extra))).body.order;
+const setStatus = (id, status) => admin(`/admin/orders/${id}`, 'PATCH', { status });
+
+test('invoice numbers are given out when an order ships, without gaps, and never change', async () => {
+  const { Order, Counter } = await import('../server/models.js');
+  const ids = []; for (let i = 0; i < 4; i++) ids.push((await place('Cotton Shorts'))._id);
+  for (const id of ids) await setStatus(id, 'confirmed');
+  await setStatus(ids[0], 'cancelled'); // never gets a number
+  process.env.STORE_GSTIN = '27AAPFU0939F1ZV'; process.env.STORE_ADDRESS = '1 Test Road, Mumbai';
+  const before = (await Counter.findOne({ _id: /^invoice:/ }))?.seq || 0;
+  await Promise.all([...ids, ids[1], ids[2]].map((id) => setStatus(id, 'shipped')));
+  delete process.env.STORE_GSTIN; delete process.env.STORE_ADDRESS;
+  const numbers = (await Order.find({ _id: { $in: ids }, invoice: { $exists: true } })).map((o) => o.invoice.number).sort();
+  assert.equal(numbers.length, 3);
+  numbers.forEach((n, i) => { assert.match(n, /^NS\/\d\d-\d\d\/\d{5}$/); assert.ok(n.length <= 16); assert.equal(Number(n.slice(-5)), before + 1 + i); });
+  const inv = (await alice(`/orders/${ids[1]}/invoice`)).body; // still a tax invoice after the setting was removed
+  assert.equal(inv.title, 'Tax invoice');
+  assert.equal(inv.gst.taxable + inv.gst.cgst + inv.gst.sgst, inv.order.total);
+  assert.equal(inv.gst.lines[0].hsn, '6203');
+  const pdf = await (await import('../server/invoice-pdf.js')).invoicePdf(inv);
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.equal((await alice(`/orders/${ids[0]}/invoice`)).body.title, 'Order summary');
+});
+
+test('refunds go through Razorpay once', async () => {
+  const due = async () => { const o = (await online()).body.order; await hook(o.gatewayOrderId); await alice(`/orders/${o._id}/cancel`, 'POST', {}); return o; };
+  const refund = async (o) => (await setStatus(o._id, 'refunded'));
+  const a = await due(); gateway.refunds = [];
+  const [first, second] = await Promise.all([refund(a), refund(a)]);
+  assert.ok([first, second].some((r) => r.body.order?.paymentStatus === 'refunded'));
+  assert.ok(gateway.refunds.every(([key, amount]) => key === gateway.refunds[0][0] && amount === a.total)); // same key: Razorpay makes one refund
+  assert.equal((await alice(`/orders/${a._id}`)).body.order.timeline.filter((t) => t.status === 'refunded').length, 1);
+  assert.equal((await refund(a)).status, 409);
+
+  const b = await due(); gateway.down = true;
+  assert.equal((await refund(b)).status, 502);
+  assert.equal((await alice(`/orders/${b._id}`)).body.order.paymentStatus, 'refund_due');
+  gateway.down = false; gateway.refund = 'failed'; gateway.refunds = [];
+  assert.equal((await refund(b)).body.order.paymentStatus, 'refund_due');
+  gateway.refund = 'pending';
+  assert.equal((await refund(b)).body.order.paymentStatus, 'refund_processing');
+  assert.notEqual(gateway.refunds[0][0], gateway.refunds[1][0]); // a new try after a definite failure
+  gateway.refund = 'processed';
+  assert.equal((await refund(b)).body.order.paymentStatus, 'refunded'); // "check refund"
+  assert.equal(gateway.refunds.length, 2); // checking does not start another
+});
+
+test('unpaid online orders expire and return their stock, unless Razorpay has the money', async () => {
+  const { Order } = await import('../server/models.js');
+  const { expireUnpaid } = await import('../server/unpaid.js');
+  const old = async () => { const o = (await online()).body.order; await Order.collection.updateOne({ orderNo: o.orderNo }, { $set: { createdAt: new Date(Date.now() - 31 * 60e3) } }); return o._id; };
+  const now = async (id) => { const o = (await alice(`/orders/${id}`)).body.order; return [o.status, o.paymentStatus]; };
+  await Order.updateMany({ paymentStatus: 'pending', paymentMethod: 'online' }, { sample: true }); // leave other tests' orders alone
+  const had = await stock('Classic Crew Tee'), fresh = (await online()).body.order._id, id = await old();
+  gateway.down = true; await expireUnpaid({ now: true });
+  assert.deepEqual(await now(id), ['placed', 'pending']); // could not ask, so nothing changes
+  gateway.down = false; gateway.payments = []; await Promise.all([expireUnpaid({ now: true }), expireUnpaid({ now: true })]);
+  assert.deepEqual([await now(id), await now(fresh)], [['cancelled', 'pending'], ['placed', 'pending']]);
+  assert.equal(await stock('Classic Crew Tee'), had - 1); // only the fresh order still holds stock
+  const paid = await old(); gateway.payments = [{ id: 'pay_late', status: 'captured' }]; await expireUnpaid({ now: true }); gateway.payments = [];
+  assert.deepEqual(await now(paid), ['placed', 'paid']);
+});
+
+test('order emails and password reset', async () => {
+  const { useTransport } = await import('../server/email.js');
+  const sent = []; useTransport({ sendMail: async (m) => { if (m.to === 'broken@example.com') throw new Error('refused'); sent.push(m); } });
+  assert.equal((await client()('/auth/forgot', 'POST', { email: 'alice@example.com' })).status, 503); // not set up
+  Object.assign(process.env, { SMTP_HOST: 'smtp.test', MAIL_FROM: 'shop@example.com', SITE_URL: 'https://shop.example/' });
+  try {
+    const o = await place('Pocket Tee', { customer: { ...customer, name: '<b>Eve</b>' } });
+    assert.ok(sent.at(-1).subject.includes(o.orderNo) && sent.at(-1).html.includes('&#60;b&#62;') && !sent.at(-1).html.includes('<b>Eve'));
+    assert.ok(sent.at(-1).text.includes(`https://shop.example/orders/${o._id}`));
+    assert.ok(await place('Pocket Tee', { customer: { ...customer, email: 'broken@example.com' } })); // a failed email never fails the order
+
+    sent.length = 0;
+    const guest = client();
+    for (const email of ['nobody@example.com', 'admin@example.com']) assert.deepEqual((await guest('/auth/forgot', 'POST', { email })).body, { ok: true });
+    assert.equal(sent.length, 0);
+    const visitor = client(); await visitor('/auth/register', 'POST', { name: 'Reset Me', email: 'reset@example.com', password });
+    await guest('/auth/forgot', 'POST', { email: 'reset@example.com' });
+    const token = sent.at(-1).text.match(/reset-password#(\S+)/)[1];
+    const { User } = await import('../server/models.js');
+    assert.ok(!JSON.stringify(await User.findOne({ email: 'reset@example.com' }).select('+resetHash')).includes(token));
+    assert.equal((await guest('/auth/reset', 'POST', { token, password: 'short' })).status, 400);
+    assert.equal((await guest('/auth/reset', 'POST', { token, password: 'brand-new-pass' })).body.user.email, 'reset@example.com');
+    assert.equal((await guest('/auth/reset', 'POST', { token, password: 'another-pass' })).status, 400); // works once
+    assert.equal((await visitor('/auth/me')).body.user, null); // signed out on other devices
+    assert.equal((await guest('/auth/me')).body.user.email, 'reset@example.com');
+    assert.equal((await client()('/auth/login', 'POST', { email: 'reset@example.com', password })).status, 401);
+  } finally { for (const k of ['SMTP_HOST', 'MAIL_FROM', 'SITE_URL']) delete process.env[k]; }
+});
+
+test('lists come in pages', async () => {
+  const { Order } = await import('../server/models.js');
+  const first = (await alice('/orders')).body, second = (await alice('/orders?page=2')).body;
+  assert.ok(first.total > 10 && first.orders.length === 10 && second.orders.length > 0);
+  assert.ok(!second.orders.some((o) => first.orders.some((f) => f._id === o._id)));
+  const all = (await admin('/admin/orders')).body;
+  assert.deepEqual([all.total, all.orders.length], [await Order.countDocuments(), Math.min(25, all.total)]);
+  const copies = Array.from({ length: 30 }, (_, i) => ({ name: `Paged Vest ${i}`, category: 'Tops', description: 'Only for this test.', image: '/img/tee.svg', price: 10000, sizes: [{ size: 'M', stock: 1 }] }));
+  await Product.insertMany(copies);
+  const seen = [];
+  for (let page = 1, pages = 1; page <= pages; page++) { const b = (await alice(`/products?sort=price_asc&page=${page}`)).body; pages = b.pages; seen.push(...b.products.map((p) => p.id)); assert.ok(b.products.length <= 24); }
+  assert.deepEqual([new Set(seen).size, seen.length], [await Product.countDocuments({ active: true }), seen.length]);
+  const search = (await alice('/products?q=paged&page=2')).body;
+  assert.deepEqual([search.total, search.products.length], [30, 6]);
+  assert.equal((await admin('/admin/products?q=paged%20vest')).body.total, 30);
+  assert.equal((await alice(`/products?ids=${seen[0]},${seen[40]}`)).body.products.length, 2);
+  for (const bad of ['page=0', 'page=x', 'ids=x']) assert.equal((await alice('/products?' + bad)).status, 400, bad);
+  await Product.deleteMany({ name: /^Paged Vest/ });
+});
+
+test('checkout needs a real state, and pages carry a content security policy', async () => {
+  assert.ok((await alice('/orders', 'POST', order([item('Pocket Tee')], { customer: { ...customer, state: 'Nowhere' } }))).body.details['customer.state']);
+  assert.match((await fetch(`${base}/config`)).headers.get('content-security-policy'), /script-src 'self' https:\/\/\*\.razorpay\.com/);
+});
+
+test('the rate limit is shared through the database', async () => {
+  const { RateLimit } = await import('../server/models.js');
+  assert.ok((await RateLimit.findOne({ _id: /^sign-in:/ })).hits > 1);
+  await RateLimit.updateOne({ _id: /^sign-in:/ }, { hits: 30 }); // as if other servers had counted them
+  const attempt = () => client()('/auth/login', 'POST', { email: 'x@example.com', password: 'x' });
+  assert.equal((await attempt()).status, 429);
+  await RateLimit.updateOne({ _id: /^sign-in:/ }, { expiresAt: new Date(0) });
+  assert.equal((await attempt()).status, 401);
 });

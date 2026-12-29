@@ -1,9 +1,10 @@
 import { FREE_SHIPPING_FROM, SHIPPING_FEE } from './pricing.js';
 
-// DRAFTS. Have a lawyer review both pages, fill in the details in .env, then set DRAFT to false.
-// While DRAFT is true, both pages show a notice saying they are not final.
-export const DRAFT = true;
-const UPDATED = '29 December 2026'; // change this whenever the text changes
+// Both pages show a "draft" notice until every detail below is in .env and the owner sets
+// POLICIES_APPROVED=yes, which means the text has been reviewed (by a lawyer, ideally).
+const NEEDED = ['STORE_LEGAL_NAME', 'STORE_ADDRESS', 'SUPPORT_EMAIL', 'GRIEVANCE_OFFICER'];
+export const isDraft = () => process.env.POLICIES_APPROVED !== 'yes' || NEEDED.some((name) => !process.env[name]);
+const UPDATED = '30 December 2026'; // change this whenever the text changes
 
 const rupees = (paise) => `₹${paise / 100}`;
 const detail = (name, label) => process.env[name] || `[${label} to be added]`;
@@ -20,7 +21,7 @@ function privacy() {
       'Favourites and cart: the products you save or add to your cart, if you are signed in.',
       'Reviews: your rating and comment. Your first name is shown publicly next to them.',
       'Support chat: the messages you type.',
-      'Technical data: your IP address, used for a short time to limit repeated requests and prevent abuse.',
+      'Technical data: your IP address, kept in scrambled form for up to 15 minutes to limit repeated requests and prevent abuse.',
     ] },
     { title: 'Why we use it', list: [
       'To create your account and keep you signed in.',
@@ -35,6 +36,7 @@ function privacy() {
       'Groq, if you use the support chat: your messages, so that its AI can write a reply. Please do not type passwords, payment details or other sensitive information.',
       'ImageKit, which delivers some of our pictures: it receives your IP address and browser details when a picture loads.',
       'Our website hosting and database providers, which store the data for us.',
+      'Our email provider, if we send you order or password emails: your name, email address and the content of the email.',
       'Delivery companies: the name, address and phone number needed to deliver your order.',
       'Government or law enforcement bodies, when the law requires it.',
     ] },
@@ -57,7 +59,7 @@ function terms() {
     { title: 'Products', text: 'We try to describe and picture products accurately, but colours can look different on your screen. Stock is limited, and you can order at most 10 of the same product and size at a time.' },
     { title: 'Prices and offers', text: `Prices are in Indian rupees and include taxes. Shipping costs ${rupees(SHIPPING_FEE)} and is free when your order comes to ${rupees(FREE_SHIPPING_FROM)} or more after discounts. You see the full total before you place the order. You can use one discount code per order.` },
     { title: 'Orders', text: 'Your order is your offer to buy. We accept it when its status changes to "confirmed". If we cannot accept it, for example because an item is unavailable or its price was clearly wrong, we will cancel it and refund anything you have paid.' },
-    { title: 'Payment', text: 'You can pay by cash on delivery, or online through Razorpay when that option is shown.' },
+    { title: 'Payment', text: 'You can pay by cash on delivery, or online through Razorpay when that option is shown. If an online order is not paid within 30 minutes, it is cancelled and the items go back on sale.' },
     { title: 'Delivery', text: 'We deliver within India from Mumbai. The dates shown on product pages are estimates. If your order is much later than estimated, contact us and we will help.' },
     { title: 'Cancellations, returns and refunds', text: 'You can cancel an order in My orders while its status is "placed". After that, contact us. Our Returns and refunds page explains when you can return or exchange items and how refunds are made. It forms part of these terms.' },
     { title: 'Reviews', text: 'You can review products that have been delivered to you. Reviews must be honest, lawful and your own work. We may remove reviews that are abusive, misleading or unrelated to the product. By posting a review, you allow us to show it on this website.' },
@@ -76,4 +78,4 @@ function grievance(about) {
 }
 
 const PAGES = { privacy, terms };
-export const legalPage = (name) => (Object.hasOwn(PAGES, name) ? { ...PAGES[name](), draft: DRAFT, updated: UPDATED } : null);
+export const legalPage = (name) => (Object.hasOwn(PAGES, name) ? { ...PAGES[name](), draft: isDraft(), updated: UPDATED } : null);

@@ -5,6 +5,7 @@ import { Icon } from './icons.jsx';
 import { sized } from './images.js';
 import { payForOrder } from './pay.js';
 import { estimate, day } from './delivery.js';
+import { payBy } from './payment-window.js';
 
 const STEPS = ['placed', 'confirmed', 'shipped', 'delivered'];
 const date = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -33,6 +34,8 @@ export function OrderPage() {
   const o = data.order, c = o.customer;
   const count = o.items.reduce((n, l) => n + l.qty, 0);
   const unpaid = o.paymentMethod === 'online' && o.paymentStatus === 'pending' && o.status !== 'cancelled';
+  const sent = ['shipped', 'delivered'].includes(o.status); // the invoice is made when the order is sent
+  const paper = sent ? 'invoice' : 'order summary';
   const arrives = !unpaid && !['delivered', 'cancelled'].includes(o.status) && estimate(c.pincode, new Date(o.createdAt));
   const tone = o.status === 'cancelled' ? 'is-bad' : unpaid ? 'is-waiting' : o.status === 'delivered' ? 'is-good' : 'is-moving';
   const cancel = async () => {
@@ -51,8 +54,8 @@ export function OrderPage() {
           <p className="muted">Placed on {when(o.createdAt)} · {count} {count === 1 ? 'item' : 'items'}</p>
         </div>
         <div className="row">
-          <Link className="button" to={`/orders/${id}/invoice`}>View invoice</Link>
-          <a className="button download" href={`/api/orders/${id}/invoice.pdf`} download><Icon name="download" />Download invoice</a>
+          <Link className="button" to={`/orders/${id}/invoice`}>View {paper}</Link>
+          <a className="button download" href={`/api/orders/${id}/invoice.pdf`} download><Icon name="download" />Download {paper}</a>
           {unpaid && config.payments && <button className="primary" disabled={busy} onClick={pay}>Pay {rupees(o.total)}</button>}
         </div>
       </header>
@@ -61,7 +64,7 @@ export function OrderPage() {
       <section className={`panel order-status ${tone}`}>
         {o.status === 'cancelled' ? <><h2>This order was cancelled</h2><p className="muted">{o.timeline.findLast((t) => t.status === 'cancelled')?.note}</p></> : (
           <>
-            {unpaid ? <h2>Waiting for your payment</h2>
+            {unpaid ? <><h2>Waiting for your payment</h2><p className="muted">Pay by {payBy(o).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}, or the order is cancelled automatically.</p></>
               : o.status === 'delivered' ? <h2>Delivered</h2>
                 : arrives && arrives.to >= new Date(new Date().toDateString()) ? <h2>Estimated delivery {day(arrives.from)} – {day(arrives.to)}</h2> : <h2>Your order is {o.status}</h2>}
             <Progress order={o} />
@@ -102,7 +105,7 @@ export function OrderPage() {
           <section className="panel details">
             <details><summary>Order history</summary>
               <ol className="timeline">
-                {o.timeline.map((t, i) => <li key={i} className={t.status}><b>{t.status.replace('_', ' ')}</b><br /><span className="muted">{when(t.at)}{t.note && <><br />{t.note}</>}</span></li>)}
+                {o.timeline.map((t, i) => <li key={i} className={t.status}><b>{t.status.replaceAll('_', ' ')}</b><br /><span className="muted">{when(t.at)}{t.note && <><br />{t.note}</>}</span></li>)}
               </ol>
             </details>
           </section>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { api, useLoad, useStore, when, Field, Loading } from './lib.jsx';
+import { api, useLoad, useStore, when, Field, Loading, Pager } from './lib.jsx';
 
 export const Stars = ({ value }) => <span className="stars" role="img" aria-label={`${value} out of 5 stars`}>{'★'.repeat(Math.round(value))}{'☆'.repeat(5 - Math.round(value))}</span>;
 
@@ -30,7 +30,8 @@ function ReviewForm({ productId, mine, onSaved }) {
 export function Reviews({ productId }) {
   const { user } = useStore();
   const { pathname } = useLocation();
-  const { data, error, reload } = useLoad(`/products/${productId}/reviews`);
+  const [page, setPage] = useState(1);
+  const { data, error, reload } = useLoad(`/products/${productId}/reviews?page=${page}`);
   return (
     <section className="reviews">
       <h2>Reviews</h2>
@@ -45,6 +46,7 @@ export function Reviews({ productId }) {
               <p className="comment">{r.comment}</p>
             </div>
           ))}
+          <Pager data={data} onPage={setPage} stay />
         </>
       )}
     </section>

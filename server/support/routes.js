@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { Product } from '../models.js';
 import { parse, fail, objectId } from '../http.js';
+import { limitRequests } from '../rate-limit.js';
 import { estimate, day } from '../../src/delivery.js';
 import { policies } from './policies.js';
 import { search } from './retrieve.js';
@@ -10,8 +10,7 @@ import { askGroq, supportEnabled } from './groq.js';
 
 export const support = Router();
 
-const limiter = rateLimit({ windowMs: 10 * 60e3, limit: 20, standardHeaders: true, legacyHeaders: false,
-  message: { error: 'You have sent a lot of messages. Please try again in a few minutes.' } });
+const limiter = limitRequests('support', { minutes: 10, limit: 20, message: 'You have sent a lot of messages. Please try again in a few minutes.' });
 
 const body = z.object({
   messages: z.array(z.discriminatedUnion('role', [

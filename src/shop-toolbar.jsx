@@ -100,7 +100,7 @@ export function ShopToolbar({ params, data, setAll }) {
   const sorts = [...(q ? [['', 'Best match'], ['new', 'Newest']] : [['', 'Newest']]), ['price_asc', 'Price: low to high'], ['price_desc', 'Price: high to low']];
   const current = !q && sort === 'new' ? '' : sort;
   const count = (category ? 1 : 0) + (sale ? 1 : 0) + chosen.length + (min || max ? 1 : 0);
-  const total = data?.products.length;
+  const total = data?.total;
   return (
     <div className="shop-toolbar" id="products">
       <Drawer icon="filter" label="Filters" badge={count} footer={(close) => (

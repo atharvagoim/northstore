@@ -10,10 +10,14 @@ import { cart } from './routes-cart.js';
 import { reviews } from './routes-reviews.js';
 import { webhook } from './webhook.js';
 import { connect } from './db.js';
+import { directives } from './csp.js';
 
 export const app = express();
 app.set('trust proxy', 1);
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({
+  contentSecurityPolicy: { useDefaults: false, directives },
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, // banks may open a window while paying
+}));
 app.use('/api/webhooks/razorpay', webhook); // needs the raw body, so it comes first
 app.use(express.json({ limit: '50kb' }));
 app.use(cookieParser());

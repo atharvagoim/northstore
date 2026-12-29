@@ -6,17 +6,35 @@ import { closeSoftly } from './motion.js';
 
 // Shared by the login page and the popup.
 export function AuthForm({ startWithSignup = false, heading: Heading = 'h1', onDone }) {
-  const { setUser } = useStore();
+  const { setUser, config } = useStore();
+  const [forgot, setForgot] = useState(false);
+  const [sent, setSent] = useState(false);
   const [signup, setSignup] = useState(startWithSignup);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState(null);
   const input = (k) => ({ value: form[k], error: error?.details?.[k], onChange: (e) => setForm({ ...form, [k]: e.target.value }) });
   const submit = async (e) => {
     e.preventDefault(); setError(null);
+    if (forgot) return api('/auth/forgot', { method: 'POST', body: { email: form.email } }).then(() => setSent(true), setError);
     const body = signup ? form : { email: form.email, password: form.password };
     try { const d = await api(`/auth/${signup ? 'register' : 'login'}`, { method: 'POST', body }); setUser(d.user); onDone?.(); }
     catch (err) { setError(err); }
   };
+  const backToSignIn = <button type="button" className="link" onClick={() => { setForgot(false); setSent(false); setError(null); }}>Back to sign in</button>;
+  if (forgot) return (
+    <form className="panel auth" onSubmit={submit} noValidate>
+      <Heading>Forgot your password?</Heading>
+      {sent ? <p role="status">If there is an account for {form.email}, we have sent it a link to choose a new password. It works for one hour.</p> : (
+        <>
+          <p className="muted">Enter your email and we will send you a link to choose a new one.</p>
+          <Field label="Email" type="email" autoComplete="email" {...input('email')} />
+          {error && <p className="notice bad">{error.message}</p>}
+          <button className="primary">Send link</button>
+        </>
+      )}
+      {backToSignIn}
+    </form>
+  );
   return (
     <form className="panel auth" onSubmit={submit} noValidate>
       <Heading>{signup ? 'Create account' : 'Sign in'}</Heading>
@@ -26,6 +44,7 @@ export function AuthForm({ startWithSignup = false, heading: Heading = 'h1', onD
       {signup && <p className="muted">See how we use your details in our <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>}
       {error && <p className="notice bad">{error.message}</p>}
       <button className="primary">{signup ? 'Create account' : 'Sign in'}</button>
+      {!signup && config.passwordReset && <button type="button" className="link" onClick={() => { setForgot(true); setError(null); }}>Forgot password?</button>}
       <button type="button" className="link" onClick={() => { setSignup(!signup); setError(null); }}>
         {signup ? 'I already have an account' : 'New here? Create an account'}
       </button>
@@ -42,7 +61,7 @@ export function AuthPopup() {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const dialog = useRef(null);
-  const due = user === null && config.popup?.enabled && pathname !== '/login';
+  const due = user === null && config.popup?.enabled && !['/login', '/reset-password'].includes(pathname);
   useEffect(() => { if (user) { markSeen(); setOpen(false); } }, [user]);
   useEffect(() => {
     if (!due || open || seen()) return;

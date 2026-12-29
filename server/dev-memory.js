@@ -3,9 +3,9 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
-const mongo = await MongoMemoryServer.create();
+const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 const adminPassword = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
 Object.assign(process.env, {
   MONGODB_URI: mongo.getUri('northstore'),

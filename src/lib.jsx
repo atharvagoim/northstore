@@ -24,8 +24,8 @@ export async function api(path, { method = 'GET', body } = {}) {
 
 export function useLoad(path) {
   const [state, set] = useState({ loading: true });
-  const reload = useCallback(() => api(path).then((data) => set({ data }), (error) => set({ error })), [path]);
-  useEffect(() => { let live = true; api(path).then((data) => live && set({ data }), (error) => live && set({ error })); return () => { live = false; }; }, [path]);
+  const reload = useCallback(() => path && api(path).then((data) => set({ data }), (error) => set({ error })), [path]);
+  useEffect(() => { if (!path) return; let live = true; api(path).then((data) => live && set({ data }), (error) => live && set({ error })); return () => { live = false; }; }, [path]);
   return { ...state, reload };
 }
 
@@ -58,4 +58,18 @@ export function Field({ label, error, as: As = 'input', children, ...props }) {
   );
 }
 export const Status = ({ value }) => <span className={`pill ${value}`}>{value.replace('_', ' ')}</span>;
+// Previous and next for lists that come a page at a time. Hidden when there is only one page.
+export function Pager({ data, onPage, stay }) { // stay: do not jump to the top
+  if (!data || data.pages < 2) return null;
+  const go = (page) => { onPage(page); if (!stay) window.scrollTo(0, 0); };
+  return (
+    <nav className="pager" aria-label="Pages">
+      <button type="button" disabled={data.page <= 1} onClick={() => go(data.page - 1)}>Previous</button>
+      <span className="muted">Page {data.page} of {data.pages}</span>
+      <button type="button" disabled={data.page >= data.pages} onClick={() => go(data.page + 1)}>Next</button>
+    </nav>
+  );
+}
+// Loads just the products with these IDs, for the cart and favourites.
+export const useProducts = (ids) => useLoad(ids.length ? `/products?ids=${[...new Set(ids)].sort().join(',')}` : null);
 export const Loading = ({ error }) => <p className={error ? 'notice bad' : 'muted'}>{error ? error.message : 'Loading…'}</p>;

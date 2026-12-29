@@ -7,7 +7,7 @@ import { Header } from './header.jsx';
 import { Favourites } from './favourites.jsx';
 import { Shop, ProductPage } from './shop.jsx';
 import { Cart, Checkout } from './checkout.jsx';
-import { Login, Orders } from './account.jsx';
+import { Login, Orders, ResetPassword } from './account.jsx';
 import { OrderPage } from './order-page.jsx';
 import { Invoice } from './invoice.jsx';
 import { AuthPopup } from './auth-form.jsx';
@@ -53,6 +53,7 @@ createRoot(document.getElementById('root')).render(
           <Route path="/privacy" element={<Legal key="privacy" page="privacy" />} />
           <Route path="/terms" element={<Legal key="terms" page="terms" />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/orders" element={<Private><Orders /></Private>} />
           <Route path="/orders/:id" element={<Private><OrderPage /></Private>} />
           <Route path="/orders/:id/invoice" element={<Private><Invoice /></Private>} />

@@ -4,7 +4,7 @@ import { useStore, rupees } from './lib.jsx';
 export function Footer() {
   const { config, user } = useStore();
   const { pathname } = useLocation();
-  if (pathname === '/login') return null; // sign in and sign up
+  if (['/login', '/reset-password'].includes(pathname)) return null; // sign in and sign up
   return (
     <footer>
       <div className="footer-main">
