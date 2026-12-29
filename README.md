@@ -1,5 +1,13 @@
 # Northstore: e-commerce store with admin dashboard
 
+## Demo logins
+| Role | Email | Password |
+|---|---|---|
+| Admin | `northstore@gmail.com` | `northstore` |
+| Customer | `aarav@example.com` | `northstore` |
+
+Other sample customers, with the same password: `priya@example.com`, `kabir@example.com`, `neha@example.com`, `rohan@example.com`. Sign in at `/login`; the admin area is at `/admin`. These work on the demo database. A new database uses the logins you choose when seeding it.
+
 A men's clothing store (tops and bottoms): a customer shopping journey and an admin area, built with React, Express and MongoDB. All sample data is synthetic.
 
 ## Features
